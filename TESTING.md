@@ -302,8 +302,8 @@ suite, with a name that says what the suite tests.
 `tests/suites/features/keycloak-provider-refresh` is the example to copy.
 
 1. Add a crate under `tests/suites/features/<name>` that depends on
-   `openshell-testkit`, and add it to `members` in
-   `tests/suites/features/Cargo.toml`.
+   `openshell-testkit`. The workspace picks up every directory under
+   `tests/suites/features`, so the crate needs no `members` entry.
 2. Write the tests in `tests/*.rs` as `#[testkit::test]` functions and use
    [testkit's harness](tests/testkit/README.md#unsupported-tests) so the suite
    can skip unsupported tests per environment.
