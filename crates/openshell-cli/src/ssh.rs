@@ -3102,7 +3102,9 @@ mod tests {
                 command.env("PATH", path);
             }
             let mut probe = Probe(command.spawn().unwrap());
-            let deadline = Instant::now() + Duration::from_secs(5);
+            // Reaching the phase includes re-executing this test binary, which
+            // can take seconds on a loaded runner; this only catches a hang.
+            let deadline = Instant::now() + Duration::from_mins(1);
             while !fs::read_to_string(&marker).is_ok_and(|ready| ready == phase) {
                 assert!(probe.0.try_wait().unwrap().is_none(), "probe exited early");
                 assert!(Instant::now() < deadline, "probe did not reach {phase}");
