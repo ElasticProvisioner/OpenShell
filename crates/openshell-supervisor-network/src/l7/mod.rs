@@ -17,6 +17,7 @@ pub(crate) mod middleware;
 pub mod path;
 pub mod provider;
 pub mod relay;
+pub(crate) mod request_delivery;
 mod request_trace;
 pub mod rest;
 pub mod tls;
