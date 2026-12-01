@@ -25,6 +25,10 @@ never skips it. Add a row when you add a variable. The runner also sets
 | `OPENSHELL_TEST_KEYCLOAK_CLIENT_ID` | `<base>-keycloak` | `keycloak-support` | A client in that realm that allows password grants. |
 | `OPENSHELL_TEST_KEYCLOAK_USERNAME` | `<base>-keycloak` | `keycloak-support` | The realm user that tests sign in as. |
 | `OPENSHELL_TEST_KEYCLOAK_PASSWORD` | `<base>-keycloak` | `keycloak-support` | That user's password. |
+| `OPENSHELL_TEST_KEYCLOAK_USER_USERNAME` | `<base>-oidc` (`playbooks/oidc.yaml`) | `keycloak-support` (`User::User`) | A realm user with no platform admin role, which the gateway signs in. |
+| `OPENSHELL_TEST_KEYCLOAK_USER_PASSWORD` | `<base>-oidc` | `keycloak-support` | That user's password. |
+| `OPENSHELL_TEST_KEYCLOAK_USER_B_USERNAME` | `<base>-oidc` | `keycloak-support` (`User::UserB`) | A second such user, for tests across two users' workspaces. |
+| `OPENSHELL_TEST_KEYCLOAK_USER_B_PASSWORD` | `<base>-oidc` | `keycloak-support` | That user's password. |
 | `OPENSHELL_TEST_CORPORATE_PROXY_URL` | `<base>-corporate-proxy` (`playbooks/corporate-proxy.yaml`) | `corporate-proxy-support` | The corporate proxy URL that the gateway's driver sends sandbox egress through, such as `https://host.openshell.internal:3128`. |
 | `OPENSHELL_TEST_CORPORATE_PROXY_CA_CERT` | `<base>-corporate-proxy` | `corporate-proxy-support` | The path of the proxy's CA certificate, in PEM. It signs the proxy's listener certificate and the certificates it re-signs tunnels with. |
 | `OPENSHELL_TEST_CORPORATE_PROXY_BYPASS_PORT` | `<base>-corporate-proxy` | `corporate-proxy-support` | The port a test listens on for a destination that the gateway's `no_proxy` sends direct. |
