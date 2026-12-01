@@ -5313,8 +5313,8 @@ fn prepare_forward_target(
         .as_deref()
         .filter(|query| !query.is_empty())
         .map_or_else(
-            || canonical.path.clone(),
-            |query| format!("{}?{query}", canonical.path),
+            || canonical.wire_path.clone(),
+            |query| format!("{}?{query}", canonical.wire_path),
         );
     Ok(PreparedForwardTarget {
         canonical_path: canonical.path,
@@ -5669,6 +5669,7 @@ where
 #[allow(clippy::too_many_arguments)]
 async fn inject_token_grant_for_forward_request(
     method: &str,
+    policy_path: &str,
     upstream_target: &str,
     forward_request_bytes: Vec<u8>,
     l7_ctx: &mut crate::l7::relay::L7EvalContext,
@@ -5677,18 +5678,17 @@ async fn inject_token_grant_for_forward_request(
     observation_context: Option<&EndpointObservationContext>,
     correlation: Option<&crate::l7::correlation::RequestCorrelation>,
 ) -> Result<Vec<u8>> {
-    let (path, _) = crate::l7::rest::parse_target_query(upstream_target)?;
     let request = if correlation.is_some() {
         crate::l7::rest::request_from_buffered_http(
             method,
-            path,
+            policy_path,
             upstream_target,
             forward_request_bytes,
         )?
     } else {
         crate::l7::rest::request_from_buffered_http_unprotected(
             method,
-            path,
+            policy_path,
             upstream_target,
             forward_request_bytes,
         )?
@@ -6976,6 +6976,7 @@ async fn handle_forward_proxy_inner(
     }
     forward_request_bytes = match inject_token_grant_for_forward_request(
         method,
+        middleware_path,
         &upstream_target,
         forward_request_bytes,
         &mut l7_ctx,
@@ -14503,6 +14504,7 @@ network_policies:
         inject_token_grant_for_forward_request(
             "GET",
             "/v1/projects",
+            "/v1/projects",
             raw,
             ctx,
             None,
@@ -17193,6 +17195,26 @@ network_policies:
                 "GET /graphql?query=query+Viewer+%7B+viewer+%7B+login+%7D+%7D HTTP/1.1\r\n"
             ),
             "outbound request line must preserve canonical query, got: {rewritten_str:?}"
+        );
+    }
+
+    #[test]
+    fn test_prepare_forward_target_forwards_encoded_reserved_path_bytes_as_sent() {
+        let prepared = prepare_forward_target(
+            "/tags/urn%3Aexample%3Aregion-1%3Acluster%2Fdemo?x=1",
+            crate::l7::path::CanonicalizeOptions {
+                allow_encoded_slash: true,
+                ..crate::l7::path::CanonicalizeOptions::default()
+            },
+        )
+        .expect("prepared target");
+        assert_eq!(
+            prepared.canonical_path,
+            "/tags/urn:example:region-1:cluster%2Fdemo"
+        );
+        assert_eq!(
+            prepared.upstream_target, "/tags/urn%3Aexample%3Aregion-1%3Acluster%2Fdemo?x=1",
+            "the forwarded target must keep the client's encoding"
         );
     }
 

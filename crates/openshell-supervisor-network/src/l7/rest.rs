@@ -327,7 +327,7 @@ async fn parse_http_request_with_receipt_protection<C: AsyncRead + Unpin>(
         buf = rewrite_request_line_target(
             &buf,
             &method,
-            &canonical.path,
+            &canonical.wire_path,
             raw_query.as_deref(),
             version,
         )?;
@@ -6628,6 +6628,48 @@ mod tests {
             req.raw_header, b"GET /secret HTTP/1.1\r\nHost: api.example.com\r\n\r\n",
             "outbound request line must carry the canonical path"
         );
+    }
+
+    #[tokio::test]
+    async fn parse_http_request_forwards_encoded_reserved_path_bytes_as_sent() {
+        let options = crate::l7::path::CanonicalizeOptions {
+            allow_encoded_slash: true,
+            ..crate::l7::path::CanonicalizeOptions::default()
+        };
+        for (sent, policy, forwarded) in [
+            // Already canonical: forwarded byte-for-byte, so a signature over
+            // the path still verifies upstream.
+            (
+                "/tags/urn%3Aexample%3Aregion-1%3Acluster%2Fdemo",
+                "/tags/urn:example:region-1:cluster%2Fdemo",
+                "/tags/urn%3Aexample%3Aregion-1%3Acluster%2Fdemo",
+            ),
+            // Structural canonicalization still rewrites the path, but keeps
+            // the reserved bytes the client encoded.
+            (
+                "/v1/../tags/urn%3Aexample%3Atopic",
+                "/tags/urn:example:topic",
+                "/tags/urn%3Aexample%3Atopic",
+            ),
+        ] {
+            let (mut client, mut writer) = tokio::io::duplex(4096);
+            writer
+                .write_all(
+                    format!("GET {sent}?x=1 HTTP/1.1\r\nHost: api.example.com\r\n\r\n").as_bytes(),
+                )
+                .await
+                .unwrap();
+            let req = parse_http_request(&mut client, &options)
+                .await
+                .expect("request should parse")
+                .expect("request should exist");
+            assert_eq!(req.target, policy);
+            assert_eq!(
+                String::from_utf8_lossy(&req.raw_header),
+                format!("GET {forwarded}?x=1 HTTP/1.1\r\nHost: api.example.com\r\n\r\n"),
+                "outbound request line must keep the client's encoding of {sent}"
+            );
+        }
     }
 
     #[tokio::test]
