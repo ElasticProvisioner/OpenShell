@@ -2556,6 +2556,7 @@ dependencies = [
  "noyalib",
  "openshell-bootstrap",
  "openshell-core",
+ "openshell-crypto",
  "openshell-policy",
  "openshell-providers",
  "openshell-sdk",
@@ -2563,6 +2564,9 @@ dependencies = [
  "prost-types",
  "quick-junit",
  "rand 0.9.4",
+ "reqwest",
+ "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "tempfile",
@@ -3560,6 +3564,14 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
+]
+
+[[package]]
+name = "service-exposure"
+version = "0.0.0"
+dependencies = [
+ "openshell-testkit",
+ "serde_json",
 ]
 
 [[package]]
