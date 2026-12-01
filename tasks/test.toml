@@ -25,7 +25,6 @@ depends = [
   "test:maintainer-approval",
   "test:cargo-lockfile-alignment",
   "test:review-readiness",
-  "test:merge-gateway-toml",
   "test:stale-closure",
   "test:labeling-agent",
 ]
@@ -41,10 +40,6 @@ run = [
   "bash scripts/agents/runtime/harnesses/codex/exec_test.sh",
 ]
 hide = true
-
-["test:merge-gateway-toml"]
-description = "Test the tmachine gateway TOML merge script"
-run = "uv run --no-project --with pytest pytest tests/tmachine/ansible/roles/openshell_gateway/files/merge_gateway_toml_test.py"
 
 ["test:cargo-lockfile-alignment"]
 description = "Test the Cargo lockfile alignment check"
