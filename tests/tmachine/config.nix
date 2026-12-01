@@ -188,6 +188,19 @@ let
       bases = dockerBases ++ podmanBases;
       setup.playbooks = [ "ansible/playbooks/cdi.yaml" ];
     };
+    # An OTLP collector for the gateway and the agent trace relay, for the
+    # otlp-relay suite. Its endpoint names Podman's host alias.
+    otlp = {
+      bases = podmanBases;
+      setup.playbooks = [ "ansible/playbooks/otlp.yaml" ];
+    };
+    # SPIFFE Workload APIs for the gateway and supervisors, for the
+    # provider-token-exchange suite. Supervisors reach theirs over loopback,
+    # which needs Podman's host-network supervisors.
+    spiffe = {
+      bases = podmanBases;
+      setup.playbooks = [ "ansible/playbooks/spiffe.yaml" ];
+    };
     # A TLS-intercepting corporate proxy with Basic auth that the gateway's
     # driver sends sandbox egress through, for the corporate-proxy suite.
     corporate-proxy = {

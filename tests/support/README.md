@@ -29,6 +29,9 @@ never skips it. Add a row when you add a variable. The runner also sets
 | `OPENSHELL_TEST_KEYCLOAK_USER_PASSWORD` | `<base>-oidc` | `keycloak-support` | That user's password. |
 | `OPENSHELL_TEST_KEYCLOAK_USER_B_USERNAME` | `<base>-oidc` | `keycloak-support` (`User::UserB`) | A second such user, for tests across two users' workspaces. |
 | `OPENSHELL_TEST_KEYCLOAK_USER_B_PASSWORD` | `<base>-oidc` | `keycloak-support` | That user's password. |
+| `OPENSHELL_TEST_OTLP_LOG` | `<podman base>-otlp` (`playbooks/otlp.yaml`) | `otlp-support` | The JSONL file where the environment's OTLP collector appends every trace export it receives, readable by the test user. Tests read only spans they named. |
+| `OPENSHELL_TEST_OTLP_ENDPOINT` | `<podman base>-otlp` | `otlp-support` | The collector endpoint in the gateway's `[openshell.gateway.otlp]`, which also enables the agent trace relay. Tests check that sandboxes never see it. |
+| `OPENSHELL_TEST_SPIFFE_JWKS` | `<podman base>-spiffe` (`playbooks/spiffe.yaml`) | `spiffe-support` | The JWKS that verifies the JWT-SVIDs the environment's gateway and supervisor Workload APIs issue. |
 | `OPENSHELL_TEST_CORPORATE_PROXY_URL` | `<base>-corporate-proxy` (`playbooks/corporate-proxy.yaml`) | `corporate-proxy-support` | The corporate proxy URL that the gateway's driver sends sandbox egress through, such as `https://host.openshell.internal:3128`. |
 | `OPENSHELL_TEST_CORPORATE_PROXY_CA_CERT` | `<base>-corporate-proxy` | `corporate-proxy-support` | The path of the proxy's CA certificate, in PEM. It signs the proxy's listener certificate and the certificates it re-signs tunnels with. |
 | `OPENSHELL_TEST_CORPORATE_PROXY_BYPASS_PORT` | `<base>-corporate-proxy` | `corporate-proxy-support` | The port a test listens on for a destination that the gateway's `no_proxy` sends direct. |

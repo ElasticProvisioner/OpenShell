@@ -31,6 +31,7 @@ mod cli;
 mod cli_child;
 mod cli_sandbox;
 mod context;
+mod env;
 mod error;
 pub mod gateway;
 mod image;
@@ -56,6 +57,7 @@ pub use context::{
     Context, DELETE_TIMEOUT, EXEC_TIMEOUT, ExecOutput, MAX_SANDBOX_NAME_LEN, READY_TIMEOUT,
     STOP_TIMEOUT, Sandbox, SandboxBuilder,
 };
+pub use env::required_env;
 pub use error::{Error, Result, ResultExt};
 pub use gateway::Gateway;
 pub use image::{PYTHON_BINARIES, base_image, python_image};

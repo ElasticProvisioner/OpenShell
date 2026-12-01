@@ -204,6 +204,12 @@ impl Credential {
         self.credential.refresh = Some(refresh);
         self
     }
+
+    /// `token_grant`, for a credential obtained through an OAuth2 grant.
+    pub fn token_grant(mut self, grant: proto::ProviderCredentialTokenGrant) -> Self {
+        self.credential.token_grant = Some(grant);
+        self
+    }
 }
 
 #[cfg(test)]

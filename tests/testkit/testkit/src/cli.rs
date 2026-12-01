@@ -283,6 +283,11 @@ impl CliOutput {
         })
     }
 
+    /// Stdout followed by stderr, for a check that either may satisfy.
+    pub fn output(&self) -> String {
+        format!("{}{}", self.stdout, self.stderr)
+    }
+
     /// Stdout and stderr as one line of words, for matching an error report.
     /// The CLI wraps reports to the terminal width and draws a gutter, so
     /// match against this rather than the raw output.

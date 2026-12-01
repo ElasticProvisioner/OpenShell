@@ -96,8 +96,6 @@ let
     # passes. Wrapper lane.
     "local_driver_token_restart"
     "podman_gateway_start"
-    # Needs the SPIFFE fixtures that the wrapper sets up. Wrapper lane.
-    "provider_token_exchange"
     # Needs a prebuilt musl DNS probe in guest artifact mode; tracked in #3009.
     "transparent_tcp"
   ];

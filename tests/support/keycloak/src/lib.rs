@@ -290,14 +290,10 @@ impl Keycloak {
 }
 
 fn required(name: &str) -> Result<String> {
-    std::env::var(name)
-        .ok()
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| {
-            Error::msg(format!(
-                "{name} is not set; this suite needs a Keycloak realm (see the keycloak-support crate docs)"
-            ))
-        })
+    testkit::required_env(
+        name,
+        "a Keycloak realm (see the keycloak-support crate docs)",
+    )
 }
 
 /// POST a URL-encoded form with curl and return the response body. `secret`

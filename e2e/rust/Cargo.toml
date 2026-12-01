@@ -154,11 +154,6 @@ path = "tests/vm_corporate_proxy.rs"
 required-features = ["e2e-vm"]
 
 [[test]]
-name = "provider_token_exchange"
-path = "tests/provider_token_exchange.rs"
-required-features = ["e2e-podman"]
-
-[[test]]
 name = "kubernetes_ha_rebalancing"
 path = "tests/kubernetes_ha_rebalancing.rs"
 required-features = ["e2e-kubernetes-ha"]
@@ -213,16 +208,9 @@ name = "gpu"
 path = "tests/gpu.rs"
 required-features = ["e2e-gpu"]
 
-[[test]]
-name = "otlp_relay"
-path = "tests/otlp_relay.rs"
-required-features = ["e2e-local-container-driver"]
-
 [dependencies]
 openshell-core = { path = "../../crates/openshell-core", default-features = false, features = ["jwt"], optional = true }
 openshell-crypto = { path = "../../crates/openshell-crypto" }
-openshell-otel-test-support = { path = "../../crates/openshell-otel-test-support" }
-opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic", "trace"] }
 base64 = "0.22"
 bollard = "0.20"
 bytes = "1"
