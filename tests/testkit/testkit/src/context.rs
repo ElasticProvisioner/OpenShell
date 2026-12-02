@@ -874,6 +874,25 @@ impl Sandbox {
             .into_inner())
     }
 
+    /// The sandbox's stored spec, as the gateway persisted it.
+    pub async fn spec(&self) -> Result<Option<proto::SandboxSpec>> {
+        let request = proto::GetSandboxRequest {
+            name: self.name.clone(),
+            workspace_scope: self.handles.grpc.scope(),
+        };
+        Ok(self
+            .handles
+            .grpc
+            .client()
+            .await?
+            .get_sandbox(request)
+            .await
+            .context(format!("get sandbox {}", self.name))?
+            .into_inner()
+            .sandbox
+            .and_then(|sandbox| sandbox.spec))
+    }
+
     /// The sandbox's current state.
     pub async fn get(&self) -> Result<SandboxRef> {
         self.handles
@@ -907,6 +926,18 @@ impl Sandbox {
             stdout: String::from_utf8_lossy(&result.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&result.stderr).into_owned(),
         })
+    }
+
+    /// The value of the environment variable `name` in the sandbox, as
+    /// `printenv` prints it, without the trailing newline. Fails if it isn't
+    /// set.
+    pub async fn env_var(&self, name: &str) -> Result<String> {
+        let output = self
+            .exec(["printenv", name])
+            .await?
+            .success()
+            .context(format!("read {name} in sandbox {}", self.name))?;
+        Ok(output.stdout.trim_end_matches('\n').to_string())
     }
 
     /// Run `script` with `python3 -c` and `args`, as in a sandbox from
