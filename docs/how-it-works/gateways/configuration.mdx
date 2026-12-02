@@ -144,6 +144,10 @@ variables override TOML values.
 | `sandbox_attach_request_timeout_seconds` | `[openshell.drivers.kubernetes]`: dedicated supervisor startup | `OPENSHELL_ATTACH_REQUEST_TIMEOUT_SECONDS` |
 
 For a 15-minute Kubernetes startup window, set both driver settings to `900`.
+`runtime_bootstrap_grace_seconds` also sets how long the Kubernetes driver
+waits before it reclaims a start abandoned by a failed gateway replica. Until
+then, the workload stays gated, and the driver checks the namespace workload
+fence but defers runtime drift checks.
 On shared supervisor deployments, set `OPENSHELL_ATTACH_REQUEST_TIMEOUT_SECONDS=900`
 directly; the driver setting does not configure shared hosts. Directly launched
 supervisors also accept `--attach-request-timeout-seconds`.
