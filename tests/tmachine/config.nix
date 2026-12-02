@@ -188,6 +188,12 @@ let
       bases = dockerBases ++ podmanBases;
       setup.playbooks = [ "ansible/playbooks/cdi.yaml" ];
     };
+    # Caller driver config with volume and bind mounts, for the driver-config
+    # suite.
+    driver-config = {
+      bases = dockerBases ++ podmanBases;
+      setup.playbooks = [ "ansible/playbooks/driver-config.yaml" ];
+    };
     # An OTLP collector for the gateway and the agent trace relay, for the
     # otlp-relay suite. Its endpoint names Podman's host alias.
     otlp = {

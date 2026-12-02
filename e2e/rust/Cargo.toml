@@ -89,11 +89,6 @@ path = "tests/additional_ca.rs"
 required-features = ["e2e-additional-ca"]
 
 [[test]]
-name = "driver_config_volume"
-path = "tests/driver_config_volume.rs"
-required-features = ["e2e-local-container-driver"]
-
-[[test]]
 name = "gateway_start"
 path = "tests/gateway_start.rs"
 required-features = ["e2e-docker"]
@@ -111,21 +106,6 @@ required-features = ["e2e"]
 [[test]]
 name = "podman_gateway_start"
 path = "tests/podman_gateway_start.rs"
-required-features = ["e2e-podman"]
-
-[[test]]
-name = "podman_host_gateway"
-path = "tests/podman_host_gateway.rs"
-required-features = ["e2e-podman"]
-
-[[test]]
-name = "ocsf_jsonl_conformance"
-path = "tests/ocsf_jsonl_conformance.rs"
-required-features = ["e2e-podman"]
-
-[[test]]
-name = "podman_resource_limits"
-path = "tests/podman_resource_limits.rs"
 required-features = ["e2e-podman"]
 
 [[test]]
@@ -184,11 +164,6 @@ path = "tests/user_namespaces.rs"
 required-features = ["e2e-kubernetes"]
 
 [[test]]
-name = "host_gateway_alias"
-path = "tests/host_gateway_alias.rs"
-required-features = ["e2e-host-gateway"]
-
-[[test]]
 name = "supervisor_middleware_http_hooks"
 path = "tests/supervisor_middleware_http_hooks.rs"
 required-features = ["e2e-docker"]
@@ -212,7 +187,6 @@ required-features = ["e2e-gpu"]
 openshell-core = { path = "../../crates/openshell-core", default-features = false, features = ["jwt"], optional = true }
 openshell-crypto = { path = "../../crates/openshell-crypto" }
 base64 = "0.22"
-bollard = "0.20"
 bytes = "1"
 futures-util = "0.3"
 http-body-util = "0.1"
@@ -237,7 +211,6 @@ url = "2"
 
 [dev-dependencies]
 flate2 = "1"
-openshell-ocsf-validate = { path = "../../crates/openshell-ocsf-validate" }
 serial_test = "3"
 
 [lints.rust]
