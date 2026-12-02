@@ -667,6 +667,32 @@ missing from the candidate fails the scan; a new fixture absent from the base
 has no baseline profile. Invalid Trivy reports fail closed. Image package and
 operating-system CVEs remain the responsibility of the standalone scan.
 
+### Frozen paths
+
+`Frozen Paths` (`.github/workflows/frozen-paths.yml`) fails a pull request that
+adds or modifies a file under the `desktop-drivers` paths in `.github/frozen-paths.toml`. Those
+paths are the desktop compute drivers (Docker, Podman, VM) and their support
+files, which are moving to `ai-openshell/desktop` with their git history
+([ai-openshell/openshell#5200](https://github.com/ai-openshell/openshell/issues/5200)).
+Changes landing here after the import would be lost, so driver work goes to
+`ai-openshell/desktop` instead.
+
+Deletions pass, and so does renaming a file out of a frozen path; renaming one
+in fails. The workflow runs on `pull_request_target`, loads
+`tasks/scripts/check_frozen_paths.py` and the path list from the default branch,
+and reads the changed files through the API, so a pull request cannot edit its
+own rules.
+
+`.github/frozen-paths.toml` is the one place that lists frozen paths, each freeze
+with its own failure message. It also holds the `python-sdk` freeze, which the
+`Python SDK Freeze` job in `Branch Checks` enforces through the same script
+(`--group python-sdk`); that job has no label bypass. Edit the file as moves
+are decided.
+
+To bypass the check for a porting or removal pull request, a maintainer applies
+the `tmp:migrate` label; the check re-runs and passes. Run it
+locally with `python3 tasks/scripts/check_frozen_paths.py --base origin/main`.
+
 ## Commit signing
 
 Org members and collaborators sign their commits cryptographically.
@@ -726,6 +752,7 @@ GitHub merge queue is required for `main`. Repository administrators must enable
 - `OpenShell / Branch Checks`
 - `OpenShell / Helm Lint`
 - `OpenShell / Trivy Changes`
+- `OpenShell / Frozen Paths`
 
 `Required CI Gates` publishes the stable statuses for `Branch Checks`, `Helm Lint`, and `Branch E2E Checks`.
 `Trivy Changes` runs directly on pull requests and merge groups and publishes
