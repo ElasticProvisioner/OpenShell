@@ -16,6 +16,7 @@ use openshell_sandbox_backend::test_support as rpc_test;
 
 use crate::identity::{BinaryIdentityCache, SuppliedIdentityError};
 use crate::l7::correlation::{HttpOutcome, RequestStage};
+use crate::l7::credential_preparation::{CredentialPreparation, CredentialStage};
 use crate::l7::tls::ProxyTlsState;
 #[cfg(any(test, feature = "test-support"))]
 use crate::policy_dns::ResolvedEndpointStore;
@@ -43,7 +44,7 @@ use openshell_core::net::{
 };
 use openshell_core::policy::ProxyPolicy;
 use openshell_core::provider_credentials::ProviderCredentialState;
-use openshell_core::secrets::{self, SecretResolver, rewrite_header_line_checked};
+use openshell_core::secrets::{self, SecretResolver};
 #[cfg(any(test, feature = "test-support"))]
 use openshell_isolation_interface::contract::ExecutableIdentity as ContractExecutableIdentity;
 use openshell_isolation_interface::contract::{
@@ -5392,6 +5393,7 @@ fn canonicalize_forward_host_header(raw: &[u8], authority: &str) -> Result<Vec<u
 /// strips proxy hop-by-hop headers, injects `Connection: close` and `Via`.
 ///
 /// Returns the rewritten request bytes (headers + any overflow body bytes).
+#[cfg(test)]
 fn rewrite_forward_request(
     raw: &[u8],
     used: usize,
@@ -5399,13 +5401,31 @@ fn rewrite_forward_request(
     canonical_authority: &str,
     secret_resolver: Option<&SecretResolver>,
 ) -> Result<Vec<u8>, secrets::UnresolvedPlaceholderError> {
+    rewrite_forward_request_reported(raw, used, path, canonical_authority, secret_resolver)
+        .map(|(rewritten, _)| rewritten)
+}
+
+/// [`rewrite_forward_request`], also reporting the credential placements it
+/// substituted.
+fn rewrite_forward_request_reported(
+    raw: &[u8],
+    used: usize,
+    path: &str,
+    canonical_authority: &str,
+    secret_resolver: Option<&SecretResolver>,
+) -> Result<(Vec<u8>, secrets::CredentialSubstitutions), secrets::UnresolvedPlaceholderError> {
     let header_end = raw[..used]
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
         .map_or(used, |p| p + 4);
     let websocket_upgrade = crate::l7::rest::request_is_websocket_upgrade(&raw[..header_end]);
+    let mut substitutions = secrets::CredentialSubstitutions::default();
     let upstream_path = match secret_resolver {
-        Some(resolver) => secrets::rewrite_target_for_eval(path, resolver)?.resolved,
+        Some(resolver) => {
+            let target = secrets::rewrite_target_for_eval(path, resolver)?;
+            substitutions.merge(target.substitutions);
+            target.resolved
+        }
         None => path.to_string(),
     };
 
@@ -5475,7 +5495,12 @@ fn rewrite_forward_request(
         }
 
         let rewritten_line = match secret_resolver {
-            Some(resolver) => rewrite_header_line_checked(line, resolver)?,
+            Some(resolver) => {
+                let (rewritten, line_substitutions) =
+                    secrets::rewrite_header_line_reported(line, resolver)?;
+                substitutions.merge(line_substitutions);
+                rewritten
+            }
             None => line.to_string(),
         };
 
@@ -5526,7 +5551,7 @@ fn rewrite_forward_request(
         return Err(secrets::UnresolvedPlaceholderError::unavailable("header"));
     }
 
-    Ok(output)
+    Ok((output, substitutions))
 }
 
 fn initial_forward_body_prefix_len(header_str: &str, overflow: &[u8]) -> usize {
@@ -7041,12 +7066,11 @@ async fn handle_forward_proxy_inner(
     // asynchronous admission step. Holding an endpoint-scoped resolver across
     // middleware or token-grant awaits would let a revoked generation reach
     // the upstream.
-    let credential_stage =
-        if l7_ctx.provider_credentials.is_some() || l7_ctx.secret_resolver.is_some() {
-            correlation.stage(RequestStage::CredentialPrepare)
-        } else {
-            tracing::Span::none()
-        };
+    let credential_stage = CredentialStage::open(Some(&correlation).filter(|_| {
+        l7_ctx.provider_credentials.is_some()
+            || l7_ctx.secret_resolver.is_some()
+            || secrets::contains_reserved_credential_marker_bytes(&forward_request_bytes)
+    }));
     let endpoint_credentials = credential_stage.in_scope(|| {
         if forward_l7_reeval.is_some() {
             ForwardEndpointCredentials {
@@ -7075,20 +7099,17 @@ async fn handle_forward_proxy_inner(
         ),
         _ => None,
     };
-    if let Some(guard) = credential_generation {
-        guard.ensure_current().inspect_err(|_| {
-            egress::mark_error(&credential_stage);
-            credential_stage.record(
-                "openshell.request.failure_reason",
-                "credential_generation_stale",
-            );
-            correlation.record_failure(HttpOutcome::PlatformError, "credential_generation_stale");
-        })?;
+    if let Some(guard) = credential_generation
+        && let Err(error) = guard.ensure_current()
+    {
+        credential_stage.finish(&CredentialPreparation::Stale);
+        correlation.record_failure(HttpOutcome::PlatformError, "credential_generation_stale");
+        return Err(error);
     }
 
     // 9. Rewrite request and forward to upstream
     let rewrite = credential_stage.in_scope(|| {
-        rewrite_forward_request(
+        rewrite_forward_request_reported(
             &forward_request_bytes,
             forward_request_bytes.len(),
             &upstream_target,
@@ -7096,18 +7117,11 @@ async fn handle_forward_proxy_inner(
             secret_resolver.as_deref(),
         )
     });
-    if rewrite.is_err() {
-        egress::mark_error(&credential_stage);
-        credential_stage.record(
-            "openshell.request.failure_reason",
-            "credential_resolution_refused",
-        );
-    } else {
-        credential_stage.record("otel.status_code", "OK");
-    }
-    drop(credential_stage);
+    credential_stage.finish(&CredentialPreparation::from_static_rewrite(
+        rewrite.as_ref().map(|(_, substitutions)| *substitutions),
+    ));
     let rewritten = match rewrite {
-        Ok(bytes) => bytes,
+        Ok((bytes, _)) => bytes,
         Err(e) => {
             warn!(
                 dst_host = %host_lc,
