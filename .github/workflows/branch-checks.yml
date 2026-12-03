@@ -201,20 +201,30 @@ jobs:
   license-headers:
     name: License Headers
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    container:
-      image: ghcr.io/ai-openshell/openshell/ci:82e753ba3ffdfb40c118e7cb416ced7f350381d5@sha256:d816f3b4b2de675928e2ecfd26ec6b937be35fe9986542c87d440bc3de5a29de
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install tools
-        run: mise install --locked
-
+      # Keep include and exclude in step with scripts/update_license_headers.py.
       - name: Check license headers
-        run: mise run license:check
+        uses: ai-openshell/workflows/spdx-check@8f4d5a0f393e5c30ad4d09810357a062031c4fc4
+        with:
+          include: >-
+            *.rs *.proto *.py *.sh *.toml *.yaml *.yml *.rego
+            *.ts *.tsx *.mts *.cts *.mjs *.css *.in *.service *.tpl
+            Dockerfile* */Dockerfile* scripts/bin/openshell
+            scripts/keycloak-realm.json
+            sdk/conformance/oauth-client-credentials.json
+            sdk/conformance/oidc-token-bundle.json
+          exclude: >-
+            target/* e2e/rust/target/* plans/* architecture/plans/*
+            .cache/* .venv/* python/openshell/_proto/*
+            .github/* .agents/* .claude/* :(glob)**/node_modules/**
+            .gitlab-ci.yml */.gitlab-ci.yml
+          base: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
 
   cargo-deny:
     name: Cargo Deny

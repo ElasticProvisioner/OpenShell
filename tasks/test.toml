@@ -186,8 +186,8 @@ run_windows = "echo Skipping test:postgres-runner: the Unix PostgreSQL test runn
 hide = true
 
 ["test:python-scripts"]
-description = "Test the release, RPM, and E2E gateway config tooling"
-run = "uv run --no-project --with pytest --with pyyaml pytest -o \"python_files=*_test.py\" tasks/scripts/release_formula_test.py tasks/scripts/release_tooling_test.py deploy/rpm/ e2e/configs/gateway/"
+description = "Test the release, RPM, E2E gateway config, and license header tooling"
+run = "uv run --no-project --with pytest --with pyyaml pytest -o \"python_files=*_test.py\" tasks/scripts/release_formula_test.py tasks/scripts/release_tooling_test.py deploy/rpm/ e2e/configs/gateway/ scripts/update_license_headers_test.py"
 hide = true
 
 ["test:python"]
