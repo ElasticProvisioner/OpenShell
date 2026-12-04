@@ -792,12 +792,35 @@ pub struct MtlsAuthConfig {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GatewayAuthConfig {
+    /// Operator-managed JSON discovery certificate grant file, reloaded on requests/watches.
+    #[serde(default)]
+    pub discovery_grants_file: Option<PathBuf>,
+    /// Concurrent discovery-watch admission limits, per gateway process.
+    #[serde(default)]
+    pub discovery: DiscoveryLimits,
     /// When true, unauthenticated user/CLI calls are accepted as a local
     /// developer principal. This is an unsafe local-development escape hatch
     /// for trusted, non-shared gateways. Sandbox supervisor calls still use
     /// gateway-minted sandbox JWTs.
     #[serde(default)]
     pub allow_unauthenticated_users: bool,
+}
+
+/// `[openshell.gateway.auth.discovery]` watch admission budgets.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DiscoveryLimits {
+    pub max_watches: usize,
+    pub max_watches_per_principal: usize,
+}
+
+impl Default for DiscoveryLimits {
+    fn default() -> Self {
+        Self {
+            max_watches: 128,
+            max_watches_per_principal: 64,
+        }
+    }
 }
 
 /// One configured gateway interceptor service.

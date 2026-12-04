@@ -219,7 +219,8 @@ fn authenticated(principal: &Principal) -> bool {
     match principal {
         Principal::User(user) => user.identity.provider != IdentityProvider::LocalDev,
         Principal::Anonymous => false,
-        Principal::Operator(_)
+        Principal::Discovery(_)
+        | Principal::Operator(_)
         | Principal::Sandbox(_)
         | Principal::Peer(_)
         | Principal::Supervisor(_)
@@ -230,7 +231,7 @@ fn authenticated(principal: &Principal) -> bool {
 /// The mechanism that established `principal`, when it has an audit label.
 fn mechanism(principal: &Principal) -> Option<AuthMechanism> {
     match principal {
-        Principal::Operator(_) => Some(AuthMechanism::Mtls),
+        Principal::Discovery(_) | Principal::Operator(_) => Some(AuthMechanism::Mtls),
         Principal::User(user) => match user.identity.provider {
             IdentityProvider::Oidc => Some(AuthMechanism::Oidc),
             IdentityProvider::Mtls => Some(AuthMechanism::Mtls),
@@ -258,6 +259,7 @@ fn credential_digest(
     peer_certificate_sha256: Option<&str>,
 ) -> Option<[u8; 32]> {
     let credential = match principal {
+        Principal::Discovery(reader) => reader.certificate_sha256.as_str(),
         Principal::Operator(operator) => operator.certificate_sha256.as_str(),
         Principal::User(user) if user.identity.provider == IdentityProvider::Mtls => {
             peer_certificate_sha256.unwrap_or_default()
@@ -627,6 +629,10 @@ pub enum AuthzDenial<'a> {
     /// The principal type may not call the method, or may not call it with
     /// these arguments.
     MethodNotPermitted,
+    /// A discovery-only principal lacks its administrator-managed grant.
+    DiscoveryGrantRequired,
+    /// The discovery grant does not authorize the selected workspace.
+    DiscoveryWorkspaceNotGranted { workspace: &'a str },
     /// The method is not one the gateway knows, for example one added by a
     /// newer client.
     UnknownMethod,
@@ -655,6 +661,8 @@ impl AuthzDenial<'_> {
     fn category(self) -> &'static str {
         match self {
             Self::MethodNotPermitted => "method_not_permitted",
+            Self::DiscoveryGrantRequired => "discovery_grant_required",
+            Self::DiscoveryWorkspaceNotGranted { .. } => "discovery_workspace_not_granted",
             Self::UnknownMethod => "unknown_method",
             Self::MissingRole => "missing_role",
             Self::MissingScope => "missing_scope",
@@ -675,7 +683,8 @@ impl AuthzDenial<'_> {
             Self::CrossSandboxName { name } => {
                 Some(ResourceDetails::named("sandbox", bounded(name)))
             }
-            Self::NotWorkspaceMember { workspace }
+            Self::DiscoveryWorkspaceNotGranted { workspace }
+            | Self::NotWorkspaceMember { workspace }
             | Self::InsufficientWorkspaceRole { workspace } => {
                 Some(ResourceDetails::named("workspace", bounded(workspace)))
             }
@@ -729,6 +738,7 @@ fn principal_user(principal: &Principal) -> User {
         Principal::Supervisor(supervisor) => {
             User::other(&supervisor.identity.subject, "Supervisor")
         }
+        Principal::Discovery(reader) => User::other(&reader.certificate_sha256, "Discovery Reader"),
         Principal::Anonymous => User::unidentified(),
     }
 }

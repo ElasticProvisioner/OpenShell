@@ -663,6 +663,11 @@ impl ServerState {
         oidc_cache: Option<Arc<auth::oidc::JwksCache>>,
         credentials: credentials::CredentialRuntime,
     ) -> Result<Self> {
+        let discovery = grpc::service_discovery::DiscoveryState::new(&config.auth.discovery)
+            .map_err(Error::config)?;
+        let discovery_watches = Arc::new(tokio::sync::Semaphore::new(
+            config.auth.discovery.max_watches,
+        ));
         let sandbox_identity =
             spiffe_broker::sandbox_identity_provider(&config).map_err(Error::config)?;
         let replica_id = compute::lease::replica_id();
@@ -708,8 +713,8 @@ impl ServerState {
             gateway_ring: Arc::new(std::sync::RwLock::new(gateway_ring::GatewayRing::default())),
             gateway_peers: Arc::new(std::sync::RwLock::new(HashMap::new())),
             supervisor_spread: Arc::default(),
-            discovery: grpc::service_discovery::DiscoveryState::default(),
-            discovery_watches: Arc::new(tokio::sync::Semaphore::new(32)),
+            discovery,
+            discovery_watches,
             extension_mint_limiter: auth::extension_mint_limit::ExtensionMintLimiter::default(),
             middleware_registry: Arc::new(MiddlewareRegistry::default()),
             oidc_cache,
@@ -4260,6 +4265,198 @@ mod tests {
                     "listener={enabled}, auth={enable_gateway_service_auth}, authenticated={authenticated}: {response}"
                 );
             }
+            stop_listener(shutdown, handle).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_certificates_never_gain_user_or_operator_authority_without_grants() {
+        for (restricted, mixed_operator) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
+            use rustls::pki_types::CertificateDer;
+            let dir = tempdir().unwrap();
+            let (ca, ca_key) = generate_test_certs_with_ca(dir.path());
+            let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+            params
+                .distinguished_name
+                .push(rcgen::DnType::CommonName, "discovery-proxy");
+            params
+                .distinguished_name
+                .push(rcgen::DnType::OrganizationalUnitName, "discovery");
+            if mixed_operator {
+                params
+                    .distinguished_name
+                    // A second OU with the same OID; using the named enum again
+                    // would replace the discovery OU in rcgen's map.
+                    .push(rcgen::DnType::CustomDnType(vec![2, 5, 4, 11]), "operator");
+            }
+            params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
+            let client_key = openshell_crypto::pki::generate_keypair().unwrap();
+            let client =
+                openshell_crypto::pki::signed_by(params, &client_key, &ca, &ca_key).unwrap();
+            let client_cert = CertificateDer::from(client.der().to_vec());
+            let key_pem = client_key.serialize_pem().unwrap();
+            let client_pem_key = key_pem.clone();
+            let fingerprint = hex::encode(openshell_crypto::sha256(client_cert.as_ref()).unwrap());
+            fs::write(dir.path().join("grants.json"),serde_json::to_vec(&serde_json::json!({"readers":[{"certificate_sha256":fingerprint,"all_workspaces":true}]})).unwrap()).unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let mut state = test_state(addr, false).await;
+            let inner = Arc::get_mut(&mut state).unwrap();
+            inner.config.auth.allow_unauthenticated_users = false;
+            inner.config.mtls_auth.enabled = true;
+            inner.config.mtls_auth.operator_enabled = mixed_operator;
+            inner.admin_role.clear();
+            inner.config.auth.discovery_grants_file =
+                restricted.then(|| dir.path().join("grants.json"));
+            inner.config.supervisor_app_listener.enabled = true;
+            inner.config.tls = Some(openshell_core::TlsConfig {
+                cert_path: dir.path().join("server-cert.pem"),
+                key_path: dir.path().join("server-key.pem"),
+                client_ca_path: Some(dir.path().join("ca.pem")),
+                require_client_auth: false,
+                external_cert_path: None,
+                external_key_path: None,
+                external_server_names: vec![],
+            });
+            let acceptor = TlsAcceptor::from_files(
+                &dir.path().join("server-cert.pem"),
+                &dir.path().join("server-key.pem"),
+                Some(&dir.path().join("ca.pem")),
+                false,
+                None,
+                None,
+                vec![],
+            )
+            .unwrap();
+            let (shutdown, rx) = watch::channel(false);
+            let handle = tokio::spawn(serve_gateway_listener(
+                BoundGatewayListener {
+                    listener,
+                    address: addr,
+                },
+                MultiplexService::new(state),
+                Some(acceptor),
+                false,
+                rx,
+            ));
+
+            let tls = tonic::transport::ClientTlsConfig::new()
+                .domain_name("localhost")
+                .ca_certificate(tonic::transport::Certificate::from_pem(ca.pem()))
+                .identity(tonic::transport::Identity::from_pem(
+                    client.pem(),
+                    client_pem_key,
+                ));
+            let channel = tonic::transport::Endpoint::from_shared(format!(
+                "https://localhost:{}",
+                addr.port()
+            ))
+            .unwrap()
+            .tls_config(tls)
+            .unwrap()
+            .connect()
+            .await
+            .unwrap();
+            let mut discovery =
+                openshell_core::proto::service_discovery_client::ServiceDiscoveryClient::new(
+                    channel.clone(),
+                );
+            let mut client = OpenShellClient::new(channel);
+            let request = || openshell_core::proto::GetServiceRouteSnapshotRequest {
+                workspace_scope: Some(openshell_core::proto::all_workspaces_selector()),
+            };
+            assert_eq!(
+                client
+                    .get_provider_credentials(
+                        openshell_core::proto::GetProviderCredentialsRequest {
+                            workspace_scope: Some(openshell_core::proto::workspace_selector(
+                                "default"
+                            )),
+                            name: "provider".into(),
+                            credential_keys: vec!["api_key".into()],
+                            ..Default::default()
+                        }
+                    )
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::PermissionDenied,
+                "restricted={restricted}, mixed_operator={mixed_operator}"
+            );
+            if !restricted {
+                assert_eq!(
+                    client
+                        .get_current_user(openshell_core::proto::GetCurrentUserRequest {})
+                        .await
+                        .unwrap_err()
+                        .code(),
+                    tonic::Code::PermissionDenied
+                );
+                assert_eq!(
+                    discovery
+                        .get_service_route_snapshot(request())
+                        .await
+                        .unwrap_err()
+                        .code(),
+                    tonic::Code::PermissionDenied
+                );
+                stop_listener(shutdown, handle).await;
+                continue;
+            }
+            let mut conflicting = tonic::Request::new(request());
+            conflicting.metadata_mut().insert(
+                "authorization",
+                "Bearer must-not-upgrade-authority".parse().unwrap(),
+            );
+            assert_eq!(
+                discovery
+                    .get_service_route_snapshot(conflicting)
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::PermissionDenied
+            );
+            assert!(
+                discovery
+                    .get_service_route_snapshot(request())
+                    .await
+                    .is_ok()
+            );
+            assert_eq!(
+                client
+                    .get_current_user(openshell_core::proto::GetCurrentUserRequest {})
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::PermissionDenied
+            );
+            let mut watch = discovery
+                .watch_service_routes(openshell_core::proto::WatchServiceRoutesRequest {
+                    workspace_scope: request().workspace_scope,
+                })
+                .await
+                .unwrap()
+                .into_inner();
+            assert!(watch.message().await.unwrap().is_some());
+            fs::write(dir.path().join("grants.json"), r#"{"readers":[]}"#).unwrap();
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(3), watch.message())
+                    .await
+                    .unwrap()
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::PermissionDenied
+            );
+            assert_eq!(
+                discovery
+                    .get_service_route_snapshot(request())
+                    .await
+                    .unwrap_err()
+                    .code(),
+                tonic::Code::PermissionDenied
+            );
             stop_listener(shutdown, handle).await;
         }
     }

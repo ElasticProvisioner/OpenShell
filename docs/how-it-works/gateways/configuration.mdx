@@ -2611,14 +2611,14 @@ TLS endpoint, installation version, and expiry. Preserve the hostname as TLS SNI
 and HTTP authority when routing directly to the endpoint. Remove absent routes
 and expire cached entries even during discovery errors. An API error does not
 mean the workspace has no routes. Watches end after one minute; reconnect and
-relist when they end. Discovery-only machine credentials are separate work.
+relist when they end. Use [discovery reader grants](#discovery-reader-grants) for noninteractive route consumers.
 
 Discovery limits apply per gateway process: 1,000 installation records, 4,096
 routes, and 4 MiB per snapshot, with a ten-second collection timeout. Up to four
 collections and 16 unary requests run concurrently. Collections wait for a free
 slot within the ten-second timeout; unary requests are limited
 to four per principal and eight per workspace. Watches are limited to 32 total,
-four per principal, and 16 per workspace. Capacity and size limits return
+four per principal, and 16 per workspace for explicit single-workspace queries. Finite and all-workspace queries use caller/global capacity independently of tenant-local quotas. Capacity and size limits return
 `RESOURCE_EXHAUSTED`; storage failures, configuration changes during collection,
 and timeouts return `UNAVAILABLE`; corrupt
 records return `INTERNAL`. Disabling the app listener returns `FAILED_PRECONDITION`.
@@ -2688,3 +2688,91 @@ When service authentication is enabled, TLS gateways advertise HTTPS for gateway
 on loopback, so clients can present an mTLS identity. The separate plaintext
 loopback service listener cannot accept a client-certificate identity or browser
 sessions; use an explicit gateway bearer credential there.
+
+### Discovery reader grants
+
+Configure an administrator-managed JSON file to authorize noninteractive route
+readers without workspace membership or operator access:
+
+```toml
+[openshell.gateway.auth]
+discovery_grants_file = "/run/discovery/grants.json"
+```
+
+This requires gateway TLS and a configured client CA. Issue each reader a
+client-authentication certificate from that CA with `OU=discovery`. This reserved
+OU always restricts the certificate to discovery, including when the grants file
+is unconfigured, removed, or invalid. It never grants user or operator authority,
+even with an additional `OU=operator`. A missing mapping denies access. Map the exact
+lowercase SHA-256 fingerprint of its DER leaf certificate in the grant file:
+
+```json
+{
+  "readers": [
+    {"certificate_sha256": "<64 lowercase hex digits>", "workspaces": ["team-a", "team-b"]},
+    {"certificate_sha256": "<another certificate fingerprint>", "all_workspaces": true}
+  ]
+}
+```
+
+The gateway validates a configured file at startup, including empty/missing paths
+and JSON/schema errors. A valid empty `readers` list denies all reader identities.
+Failed reloads deny access and emit rate-limited diagnostics with the file path
+and error category or JSON line/column; grant contents are not logged.
+
+Each entry selects either a nonempty workspace set or all workspaces. Only
+`GetServiceRouteSnapshot` and `WatchServiceRoutes` accept this identity. It grants
+no user, application, exec, forwarding, provider, or administrative access.
+Combining a discovery certificate with bearer credentials is rejected.
+
+Upgrade every gateway replica to a version supporting discovery-only certificates
+before provisioning reader identities. Mount the same administrator-controlled
+mapping on every replica. Keep
+it writable only by the administrator and update it atomically. The gateway
+reloads it on requests and watch refreshes. Removing a fingerprint revokes its
+authority on existing connections. Grant-file reads have a two-second deadline;
+watches recheck at one-second refreshes and after bounded collection. Allow up
+to sixteen seconds for collection and a backpressured watch to terminate, plus
+file propagation to each replica in the deployment's revocation bound. Missing or invalid files fail
+closed; consumers must independently expire cached routes during errors.
+Certificates are also checked against their handshake-derived expiry.
+
+For rotation, add the replacement fingerprint, project the new certificate/key
+to the consumer, then remove the old fingerprint. The proxy reloads mounted
+identity and trust files on reconnect. No certificate issuance or renewal is
+performed by the gateway.
+
+Snapshot and watch requests reserve caller/global capacity before workspace
+lookups. Setup and each watch refresh have a ten-second deadline covering
+collection and final reauthorization.
+
+Select one workspace per snapshot or watch:
+
+```json
+{"workspaceScope":{"workspace":"team-a"}}
+```
+
+For a finite grant, open one watch per granted workspace and combine the views.
+Each snapshot replaces only that workspace's routes. Keep each workspace's
+replacement and error state separate. Select the whole platform with `workspaceScope.allWorkspaces`;
+all-workspaces discovery has no fixed workspace-count ceiling. It includes future
+active workspaces and omits terminating ones, with a 4-MiB active-workspace metadata
+budget and the collection deadline. A finite grant cannot request whole-platform
+scope. Ordinary workspace users retain their membership checks.
+
+All-workspace requests use principal/global capacity independently of
+per-workspace tenant quotas. Installation-record limits apply per workspace;
+route and response-size limits also apply to the combined view.
+
+Watch admission limits apply per gateway process:
+
+```toml
+[openshell.gateway.auth.discovery]
+max_watches = 128
+max_watches_per_principal = 64
+```
+
+Both values must be positive. Size the budgets for the number of consumer
+replicas multiplied by their workspace subscriptions, allowing for reconnects.
+Identities sharing a certificate share the per-principal budget. Unary snapshot
+requests and per-workspace tenant quotas retain separate admission budgets.

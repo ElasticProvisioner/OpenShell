@@ -58,6 +58,15 @@ async fn authorize_with_chain(
     workspace: &str,
     chain: Option<AuthenticatorChain>,
 ) -> Result<Principal, Status> {
+    if peer
+        .identity
+        .as_ref()
+        .is_some_and(crate::auth::discovery::is_certificate)
+    {
+        return Err(Status::permission_denied(
+            "discovery certificates cannot access applications",
+        ));
+    }
     let origin = RequestOrigin::new(peer.source, headers);
     let principal = authenticate(state, headers, peer, chain).await.map_err(
         |(status, mechanism, reason)| {
@@ -413,6 +422,36 @@ mod tests {
             .unwrap_err()
             .code(),
             tonic::Code::Unauthenticated
+        );
+    }
+
+    #[tokio::test]
+    async fn discovery_ou_always_restricts_application_access() {
+        let mut state = state().await;
+        Arc::get_mut(&mut state).unwrap().config.mtls_auth.enabled = true;
+        member(&state).await;
+        let mut user = identity();
+        user.provider = IdentityProvider::Mtls;
+        user.roles.push("discovery".into());
+        let peer = ServicePeer {
+            identity: Some(user),
+            ..Default::default()
+        };
+        authorize_with_chain(&state, &HeaderMap::new(), &peer, "default", None)
+            .await
+            .expect_err("discovery identity must not fall back to an ordinary mTLS user");
+        let directory = tempfile::tempdir().unwrap();
+        Arc::get_mut(&mut state)
+            .unwrap()
+            .config
+            .auth
+            .discovery_grants_file = Some(directory.path().join("missing-grants.json"));
+        assert_eq!(
+            authorize_with_chain(&state, &HeaderMap::new(), &peer, "default", None)
+                .await
+                .unwrap_err()
+                .code(),
+            tonic::Code::PermissionDenied
         );
     }
 
