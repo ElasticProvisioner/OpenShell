@@ -136,3 +136,7 @@ run = [
   # Guard: webpki-root-certs must not appear either (webpki-roots re-exports it).
   "bash -c 'if cargo tree -p openshell-supervisor -i webpki-root-certs --no-default-features --features system-ca-roots 2>/dev/null | grep -q webpki-root-certs; then echo \"ERROR: webpki-root-certs found in system CA roots build\" >&2; exit 1; fi'",
 ]
+
+["test:gateway-service-auth:browser"]
+description = "Run the real-Chrome gateway service login regression (set OPENSHELL_BROWSER_E2E_CHROME)"
+run = "cargo test -p openshell-server --lib gateway_service_auth_real_browser_cross_site_login -- --ignored"
